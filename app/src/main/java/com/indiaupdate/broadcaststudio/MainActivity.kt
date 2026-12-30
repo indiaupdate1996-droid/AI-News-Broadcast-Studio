@@ -64,7 +64,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.max
 
-private data class Scene(
+data class Scene(
     val title: String,
     val narration: String,
     val imageUri: String? = null,
@@ -172,11 +172,15 @@ class MainActivity : ComponentActivity() {
                             .build()
                     }
                     val voiceItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(audioFile))).build()
+                    // Compatibility API supported by the project's pinned Media3 1.5.1.
+                    val videoSequence = EditedMediaItemSequence.Builder(editedItems)
+                        .experimentalSetForceVideoTrack(true)
+                        .build()
+                    val audioSequence = EditedMediaItemSequence.Builder(listOf(voiceItem))
+                        .experimentalSetForceAudioTrack(true)
+                        .build()
                     val composition = Composition.Builder(
-                        listOf(
-                            EditedMediaItemSequence.withVideoFrom(editedItems),
-                            EditedMediaItemSequence.withAudioFrom(listOf(voiceItem))
-                        )
+                        listOf(videoSequence, audioSequence)
                     ).build()
 
                     val moviesDir = getExternalFilesDir(Environment.DIRECTORY_MOVIES)
