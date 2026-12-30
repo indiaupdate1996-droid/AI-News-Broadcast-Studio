@@ -172,13 +172,9 @@ class MainActivity : ComponentActivity() {
                             .build()
                     }
                     val voiceItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(audioFile))).build()
-                    // Compatibility API supported by the project's pinned Media3 1.5.1.
-                    val videoSequence = EditedMediaItemSequence.Builder(editedItems)
-                        .experimentalSetForceVideoTrack(true)
-                        .build()
-                    val audioSequence = EditedMediaItemSequence.Builder(listOf(voiceItem))
-                        .experimentalSetForceAudioTrack(true)
-                        .build()
+                    // Media3 1.5.1 infers audio/video tracks from the contained media items.
+                    val videoSequence = EditedMediaItemSequence.Builder(editedItems).build()
+                    val audioSequence = EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
                     val composition = Composition.Builder(
                         listOf(videoSequence, audioSequence)
                     ).build()
