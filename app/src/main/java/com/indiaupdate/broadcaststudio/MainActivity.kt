@@ -303,7 +303,7 @@ class MainActivity : ComponentActivity() {
                         })
                         .build()
                     runOnUiThread {
-                        onStatus("720p / 30 FPS न्यूज़ वीडियो Export हो रही है…")
+                        onStatus("1080p Full HD / 30 FPS न्यूज़ वीडियो Export हो रही है…")
                         try {
                             transformer.start(composition, outFile.absolutePath)
                         } catch (e: Exception) {
@@ -336,6 +336,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+
 private fun renderBroadcastFrame(
     context: Context,
     scene: Scene,
@@ -343,75 +344,170 @@ private fun renderBroadcastFrame(
     ticker: String,
     output: File
 ) {
-    val width = 1280
-    val height = 720
+    // 16:9 Full HD broadcast canvas.
+    val width = 1920
+    val height = 1080
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    canvas.drawColor(GColor.rgb(10, 18, 32))
+    val navy = GColor.rgb(5, 15, 34)
+    val deepBlue = GColor.rgb(8, 38, 78)
+    val red = GColor.rgb(220, 22, 42)
+    val gold = GColor.rgb(255, 198, 30)
+    val white = GColor.WHITE
 
+    canvas.drawColor(navy)
+    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = android.graphics.LinearGradient(
+            0f, 0f, width.toFloat(), height.toFloat(),
+            intArrayOf(GColor.rgb(5, 15, 34), GColor.rgb(12, 43, 82), GColor.rgb(5, 15, 34)),
+            null, android.graphics.Shader.TileMode.CLAMP
+        )
+    }
+    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+    bgPaint.shader = null
+
+    // Top channel/date strip, styled after a Hindi TV news bulletin.
+    val top = Paint(Paint.ANTI_ALIAS_FLAG)
+    top.color = GColor.rgb(4, 12, 27)
+    canvas.drawRect(0f, 0f, width.toFloat(), 92f, top)
+    top.color = gold
+    canvas.drawRect(0f, 88f, width.toFloat(), 96f, top)
+
+    top.color = white
+    top.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+    top.textSize = 30f
+    val dateText = java.text.SimpleDateFormat("dd MMM yyyy", Locale("hi", "IN")).format(java.util.Date())
+    canvas.drawText(dateText, 42f, 58f, top)
+    top.color = GColor.rgb(115, 190, 255)
+    top.textSize = 28f
+    canvas.drawText("देश की हर बड़ी खबर", 360f, 58f, top)
+    top.color = red
+    canvas.drawRoundRect(RectF(1570f, 16f, 1870f, 76f), 12f, 12f, top)
+    top.color = white
+    top.textSize = 34f
+    canvas.drawText("INDIA UPDATE", 1600f, 56f, top)
+
+    // Breaking-news ribbon.
+    top.color = red
+    canvas.drawRoundRect(RectF(44f, 118f, 470f, 190f), 12f, 12f, top)
+    top.color = white
+    top.textSize = 42f
+    top.typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+    canvas.drawText("BREAKING NEWS", 78f, 166f, top)
+    top.color = gold
+    canvas.drawRoundRect(RectF(490f, 118f, 1875f, 190f), 10f, 10f, top)
+    top.color = GColor.rgb(10, 24, 48)
+    top.textSize = 34f
+    top.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+    drawWrappedText(canvas, headline.ifBlank { scene.title }, top, 525f, 164f, 1300f, 42f, 1)
+
+    // Main split screen: editorial headline on the left, relevant visual on the right.
+    val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GColor.rgb(8, 24, 52) }
+    canvas.drawRoundRect(RectF(42f, 218f, 925f, 850f), 24f, 24f, panelPaint)
+    panelPaint.color = red
+    canvas.drawRoundRect(RectF(42f, 218f, 925f, 292f), 20f, 20f, panelPaint)
+    panelPaint.color = white
+    panelPaint.textSize = 34f
+    panelPaint.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+    canvas.drawText("आज की बड़ी खबर", 78f, 267f, panelPaint)
+
+    val storyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = white
+        textSize = 48f
+        typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+        setShadowLayer(2f, 1f, 2f, GColor.BLACK)
+    }
+    drawWrappedText(canvas, scene.narration, storyPaint, 82f, 365f, 800f, 66f, 7)
+
+    // Photo window with a strong broadcast frame.
+    val photoRect = RectF(965f, 218f, 1878f, 850f)
+    panelPaint.color = GColor.rgb(235, 240, 248)
+    canvas.drawRoundRect(photoRect, 22f, 22f, panelPaint)
     val photo = scene.imageUri?.let {
         runCatching {
             context.contentResolver.openInputStream(Uri.parse(it))?.use { stream -> BitmapFactory.decodeStream(stream) }
         }.getOrNull()
     }
     if (photo != null) {
-        val scale = max(width.toFloat() / photo.width, height.toFloat() / photo.height)
-        val sw = (width / scale).toInt()
-        val sh = (height / scale).toInt()
+        val inset = 12f
+        val dest = RectF(photoRect.left + inset, photoRect.top + inset, photoRect.right - inset, photoRect.bottom - inset)
+        val scale = max(dest.width() / photo.width, dest.height() / photo.height)
+        val sw = (dest.width() / scale).toInt().coerceAtLeast(1)
+        val sh = (dest.height() / scale).toInt().coerceAtLeast(1)
         val src = Rect(
             ((photo.width - sw) / 2).coerceAtLeast(0),
             ((photo.height - sh) / 2).coerceAtLeast(0),
             ((photo.width + sw) / 2).coerceAtMost(photo.width),
             ((photo.height + sh) / 2).coerceAtMost(photo.height)
         )
-        canvas.drawBitmap(photo, src, Rect(0, 0, width, height), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        canvas.drawBitmap(photo, src, Rect(
+            dest.left.toInt(), dest.top.toInt(), dest.right.toInt(), dest.bottom.toInt()
+        ), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         photo.recycle()
     } else {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GColor.rgb(24, 43, 67) }
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
-        p.color = GColor.rgb(44, 65, 93)
-        canvas.drawCircle(1040f, 270f, 260f, p)
-        p.color = GColor.WHITE
-        p.textSize = 58f
-        p.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-        canvas.drawText("INDIA UPDATE", 70f, 280f, p)
-        p.textSize = 30f
-        canvas.drawText(scene.title.take(48), 70f, 340f, p)
+        panelPaint.color = GColor.rgb(25, 48, 78)
+        canvas.drawRoundRect(RectF(977f, 230f, 1866f, 838f), 16f, 16f, panelPaint)
+        panelPaint.color = GColor.rgb(130, 180, 230)
+        panelPaint.textSize = 44f
+        panelPaint.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+        drawWrappedText(canvas, "इस सीन की संबंधित फोटो चुनें", panelPaint, 1050f, 500f, 740f, 58f, 3)
     }
 
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GColor.BLACK }
-    paint.alpha = 105
-    canvas.drawRect(0f, 0f, width.toFloat(), 110f, paint)
+    // Lower headline and ticker bands.
+    top.color = GColor.rgb(5, 14, 31)
+    canvas.drawRect(0f, 875f, width.toFloat(), height.toFloat(), top)
+    top.color = red
+    canvas.drawRect(0f, 875f, 310f, 952f, top)
+    top.color = white
+    top.textSize = 38f
+    top.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+    canvas.drawText("बड़ी खबर", 58f, 927f, top)
+    top.color = white
+    top.textSize = 34f
+    drawWrappedText(canvas, headline.ifBlank { scene.title }, top, 345f, 925f, 1515f, 42f, 1)
 
-    paint.alpha = 255
-    paint.color = GColor.rgb(210, 25, 35)
-    canvas.drawRoundRect(RectF(34f, 26f, 330f, 86f), 10f, 10f, paint)
-    paint.color = GColor.WHITE
-    paint.textSize = 31f
-    paint.typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
-    canvas.drawText("BREAKING NEWS", 54f, 67f, paint)
-    paint.textSize = 27f
-    canvas.drawText("INDIA UPDATE", 970f, 67f, paint)
+    top.color = gold
+    canvas.drawRect(0f, 965f, width.toFloat(), height.toFloat(), top)
+    top.color = GColor.rgb(8, 20, 42)
+    top.textSize = 31f
+    top.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+    val tickerText = ticker.ifBlank { "देश और दुनिया की हर बड़ी खबर | देखते रहिए इंडिया अपडेट" }
+    drawWrappedText(canvas, "●  $tickerText", top, 38f, 1030f, 1835f, 38f, 1)
 
-    paint.color = GColor.rgb(8, 18, 35)
-    canvas.drawRect(0f, 560f, width.toFloat(), height.toFloat(), paint)
-    paint.color = GColor.rgb(225, 28, 39)
-    canvas.drawRect(0f, 560f, 230f, 622f, paint)
-    paint.color = GColor.WHITE
-    paint.textSize = 28f
-    canvas.drawText("बड़ी खबर", 35f, 602f, paint)
-    paint.color = GColor.WHITE
-    paint.textSize = 30f
-    canvas.drawText(headline.take(62), 255f, 602f, paint)
-    paint.color = GColor.rgb(255, 198, 0)
-    canvas.drawRect(0f, 632f, width.toFloat(), height.toFloat(), paint)
-    paint.color = GColor.rgb(15, 25, 42)
-    paint.textSize = 23f
-    canvas.drawText(ticker.take(110), 28f, 686f, paint)
-
-    FileOutputStream(output).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+    FileOutputStream(output).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it) }
     bitmap.recycle()
 }
+
+private fun drawWrappedText(
+    canvas: Canvas,
+    text: String,
+    paint: Paint,
+    x: Float,
+    baseline: Float,
+    maxWidth: Float,
+    lineHeight: Float,
+    maxLines: Int
+) {
+    val words = text.replace('\n', ' ').trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (words.isEmpty()) return
+    var line = StringBuilder()
+    var y = baseline
+    var lines = 0
+    for (word in words) {
+        val candidate = if (line.isEmpty()) word else "${line} $word"
+        if (line.isNotEmpty() && paint.measureText(candidate) > maxWidth) {
+            canvas.drawText(line.toString(), x, y, paint)
+            lines++
+            if (lines >= maxLines) return
+            line = StringBuilder(word)
+            y += lineHeight
+        } else {
+            line = StringBuilder(candidate)
+        }
+    }
+    if (line.isNotEmpty() && lines < maxLines) canvas.drawText(line.toString(), x, y, paint)
+}
+
 
 @Composable
 private fun BroadcastApp(activity: MainActivity) {
@@ -547,7 +643,7 @@ private fun BroadcastApp(activity: MainActivity) {
                         }
                     }
                     item {
-                        Panel("वीडियो Export", "Landscape 16:9 · 1280×720 · 30 FPS · MP4") {
+                        Panel("वीडियो Export", "Landscape 16:9 · 1920×1080 Full HD · 30 FPS · MP4") {
                             Text("सभी सीन की फोटो जोड़ें तो वीडियो ज्यादा बेहतर बनेगी। बिना फोटो वाले सीन पर India Update का ग्राफिक कार्ड बनेगा।", color = Color.LightGray, fontSize = 12.sp)
                             Button(
                                 enabled = scenes.isNotEmpty() && !exporting,

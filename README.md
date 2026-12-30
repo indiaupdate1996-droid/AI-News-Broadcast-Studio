@@ -39,3 +39,11 @@ Media3 Transformer documentation: https://developer.android.com/media/media3/tra
 ## Still not included
 - Automatic image generation: the app prepares/copies English prompts, but the user still chooses or creates the image.
 - AI video generation from text: MP4 export currently combines still images and device TTS narration with broadcast graphics. It is not a generative video model.
+
+
+## Version 1.2.0 — broadcast template and Full HD export
+- Reworked each exported scene into a Hindi TV-news broadcast layout: date/channel strip, BREAKING NEWS ribbon, headline band, split-screen story text and photo area, and lower ticker.
+- Export canvas changed from 1280×720 to 1920×1080 (16:9 Full HD), 30 FPS.
+- This is a graphic-template and still-image bulletin export. It does not yet generate AI photos, animate camera movement, or create a live presenter.
+- The uploaded reference video is the target style: persistent channel/date strips, red/blue breaking-news graphics, story image plus Hindi headline, and scrolling-news visual language. The exported ticker is currently a static line per scene, not a continuously animated crawl.
+- APK build still needs to be verified by GitHub Actions on the repository.
