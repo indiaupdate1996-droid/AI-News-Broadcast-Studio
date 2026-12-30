@@ -12,8 +12,8 @@ android {
         applicationId = "com.indiaupdate.broadcaststudio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     buildFeatures { compose = true }
@@ -35,5 +35,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.media3:media3-common:1.5.1")
     implementation("androidx.media3:media3-transformer:1.5.1")
+    // Free on-device Hindi → English translation for scene image prompts.
+    implementation("com.google.mlkit:translate:17.0.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

@@ -17,6 +17,9 @@ import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -47,6 +50,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.Translator
+import com.google.mlkit.nl.translate.TranslatorOptions
+import com.google.mlkit.common.model.DownloadConditions
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
@@ -68,12 +76,14 @@ data class Scene(
     val title: String,
     val narration: String,
     val imageUri: String? = null,
-    val durationMs: Long = 6000L
+    val durationMs: Long = 6000L,
+    val imagePrompt: String = ""
 )
 
 class MainActivity : ComponentActivity() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var hindiToEnglishTranslator: Translator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,6 +100,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         tts?.stop()
         tts?.shutdown()
+        hindiToEnglishTranslator?.close()
         super.onDestroy()
     }
 
@@ -125,6 +136,100 @@ class MainActivity : ComponentActivity() {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
         }
         engine.synthesizeToFile(text, params, output, utteranceId)
+    }
+
+    /**
+     * Uses Google's free on-device ML Kit translation model.
+     * The first use downloads the Hindi→English model; subsequent translations run on-device.
+     */
+    fun translateScenePrompt(text: String, onResult: (String?) -> Unit) {
+        if (text.isBlank()) {
+            onResult(null)
+            return
+        }
+        val translator = hindiToEnglishTranslator ?: run {
+            val options = TranslatorOptions.Builder()
+                .setSourceLanguage(TranslateLanguage.HINDI)
+                .setTargetLanguage(TranslateLanguage.ENGLISH)
+                .build()
+            Translation.getClient(options).also { hindiToEnglishTranslator = it }
+        }
+        translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
+            .addOnSuccessListener {
+                translator.translate(text)
+                    .addOnSuccessListener { translated ->
+                        val prompt = "Photorealistic editorial news photograph, ${translated.trim()}. " +
+                            "Authentic Indian setting, natural human proportions, documentary photojournalism, " +
+                            "realistic lighting, sharp details, no text, no captions, no watermark, vertical 9:16."
+                        onResult(prompt)
+                    }
+                    .addOnFailureListener { onResult(null) }
+            }
+            .addOnFailureListener { onResult(null) }
+    }
+
+    fun copyPrompt(text: String) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("English image prompt", text))
+        Toast.makeText(this, "English prompt कॉपी हो गया", Toast.LENGTH_SHORT).show()
+    }
+
+    fun makeSceneChunksForUi(raw: String): List<String> = makeSceneChunks(raw)
+
+    private fun cleanNewsScript(raw: String): String {
+        val lines = raw.replace("\r", "").lines()
+        val kept = mutableListOf<String>()
+        var skipMetadataBlock = false
+        val metadataHeading = Regex(
+            "^\\s*(BLOG\\s*TITLE|SEO\\s*DESCRIPTION|SEO\\s*TAGS|HASHTAGS|TAGS|नोट\\s*:?|BLOG\\s*URL)\\s*:?\\s*",
+            RegexOption.IGNORE_CASE
+        )
+        for (line in lines) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) {
+                skipMetadataBlock = false
+                continue
+            }
+            if (metadataHeading.containsMatchIn(trimmed)) {
+                skipMetadataBlock = true
+                continue
+            }
+            if (skipMetadataBlock) continue
+            if (Regex("^\\s*(BLOG\\s*TITLE|SEO\\s*DESCRIPTION|SEO\\s*TAGS|HASHTAGS|TAGS)\\s*:", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)) continue
+            kept += trimmed
+        }
+        return kept.joinToString("\n").replace(Regex("[ \t]+"), " ").trim()
+    }
+
+    private fun makeSceneChunks(raw: String): List<String> {
+        val clean = cleanNewsScript(raw)
+        if (clean.isBlank()) return emptyList()
+        val sentences = clean.split(Regex("(?<=[।!?])\\s+|(?<=\\.)\\s+|\\n+"))
+            .map { it.trim() }
+            .filter { it.length > 8 && !it.matches(Regex("(?i)^(blog title|seo description|hashtags?)\\s*:.*")) }
+        if (sentences.isEmpty()) return emptyList()
+
+        // Keep a complete thought together; target roughly 22–34 words per visual scene.
+        val chunks = mutableListOf<String>()
+        var current = mutableListOf<String>()
+        var words = 0
+        for (sentence in sentences) {
+            val count = sentence.split(Regex("\\s+")).size
+            if (current.isNotEmpty() && words + count > 30) {
+                chunks += current.joinToString(" ")
+                current = mutableListOf()
+                words = 0
+            }
+            current += sentence
+            words += count
+            if (words >= 22) {
+                chunks += current.joinToString(" ")
+                current = mutableListOf()
+                words = 0
+            }
+        }
+        if (current.isNotEmpty()) chunks += current.joinToString(" ")
+        return chunks
     }
 
     @OptIn(UnstableApi::class)
@@ -320,9 +425,16 @@ private fun BroadcastApp(activity: MainActivity) {
     var selectedScene by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("अपनी हिंदी न्यूज़ स्क्रिप्ट डालें और सीन बनाएँ।") }
     var exporting by remember { mutableStateOf(false) }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && selectedScene in scenes.indices) {
-            scenes = scenes.toMutableList().also { it[selectedScene] = it[selectedScene].copy(imageUri = uri.toString()) }
+            runCatching {
+                activity.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            scenes = scenes.toMutableList().also {
+                it[selectedScene] = it[selectedScene].copy(imageUri = uri.toString())
+            }
         }
     }
 
@@ -366,15 +478,29 @@ private fun BroadcastApp(activity: MainActivity) {
                             )
                             Button(
                                 onClick = {
-                                    val parts = script.split(Regex("(?<=[।!?])\\s+|\\n+"))
-                                        .map { it.trim() }.filter { it.length > 8 }
+                                    val parts = activity.makeSceneChunksForUi(script)
                                     scenes = parts.mapIndexed { index, text ->
                                         val words = text.split(Regex("\\s+")).size
-                                        val duration = ((words / 2.6) * 1000).toLong().coerceIn(4500L, 14000L)
+                                        val duration = ((words / 2.35) * 1000).toLong().coerceIn(5500L, 12000L)
                                         Scene("सीन ${index + 1}", text, durationMs = duration)
                                     }
                                     selectedScene = 0
-                                    status = if (scenes.isEmpty()) "स्क्रिप्ट में पर्याप्त टेक्स्ट नहीं मिला।" else "${scenes.size} सीन तैयार हुए। हर सीन में फोटो जोड़ें।"
+                                    status = if (scenes.isEmpty()) {
+                                        "स्क्रिप्ट में न्यूज़ कंटेंट नहीं मिला। SEO/ब्लॉग टेक्स्ट हटाकर न्यूज़ स्क्रिप्ट डालें।"
+                                    } else {
+                                        "${scenes.size} विजुअल सीन तैयार हुए। English image prompts बन रहे हैं…"
+                                    }
+                                    scenes.forEachIndexed { sceneIndex, scene ->
+                                        activity.translateScenePrompt(scene.narration) { prompt ->
+                                            if (sceneIndex in scenes.indices) {
+                                                scenes = scenes.toMutableList().also {
+                                                    it[sceneIndex] = it[sceneIndex].copy(
+                                                        imagePrompt = prompt ?: "अनुवाद पूरा नहीं हुआ। इंटरनेट से Hindi→English मॉडल डाउनलोड होने दें और फिर सीन दोबारा बनाएँ।"
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Icon(Icons.Default.Movie, null); Spacer(Modifier.width(8.dp)); Text("स्क्रिप्ट से सीन बनाएँ") }
@@ -396,10 +522,19 @@ private fun BroadcastApp(activity: MainActivity) {
                                                 if (scene.imageUri != null) Text("फोटो जोड़ी गई", color = Color(0xFF7FE0A0), fontSize = 11.sp)
                                             }
                                             Text(scene.narration, color = Color(0xFFD9E2EF), fontSize = 13.sp)
+                                            if (scene.imagePrompt.isNotBlank()) {
+                                                Text("ENGLISH IMAGE PROMPT", color = Color(0xFF67B7FF), fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                                Text(scene.imagePrompt, color = Color(0xFFB9D5F0), fontSize = 11.sp)
+                                                OutlinedButton(onClick = { activity.copyPrompt(scene.imagePrompt) }) {
+                                                    Text("English Prompt कॉपी करें")
+                                                }
+                                            } else {
+                                                Text("English image prompt तैयार हो रहा है…", color = Color(0xFF9FB1C8), fontSize = 11.sp)
+                                            }
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 OutlinedButton(onClick = {
                                                     selectedScene = index
-                                                    imagePicker.launch("image/*")
+                                                    imagePicker.launch(arrayOf("image/*"))
                                                 }) { Icon(Icons.Default.Image, null); Spacer(Modifier.width(4.dp)); Text(if (scene.imageUri == null) "फोटो चुनें" else "फोटो बदलें") }
                                                 OutlinedButton(onClick = { activity.speak(scene.narration) }) {
                                                     Icon(Icons.Default.VolumeUp, null); Spacer(Modifier.width(4.dp)); Text("आवाज़ सुनें")
@@ -421,7 +556,7 @@ private fun BroadcastApp(activity: MainActivity) {
                                     status = "वीडियो तैयार हो रही है…"
                                     activity.exportVideo(scenes, headline, ticker) { message ->
                                         status = message
-                                        if (message.contains("तैयार") || message.contains("त्रुटि") || message.contains("असफल") || message.contains("उपलब्ध नहीं")) exporting = false
+                                        if (message.contains("तैयार") || message.contains("त्रुटि") || message.contains("असफल") || message.contains("उपलब्ध नहीं") || message.contains("नहीं हो सका")) exporting = false
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth()
